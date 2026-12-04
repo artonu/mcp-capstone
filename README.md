@@ -1,113 +1,99 @@
 # MCP Chat
 
-MCP Chat is a command-line interface application that enables interactive chat capabilities with Claude through the Claude Code CLI (no API key needed). The application supports document retrieval, command-based prompts, and extensible tool integrations via the MCP (Model Context Protocol) architecture.
+A document MCP server, a client, and a command-line chat with Claude, built in the
+Anthropic course *Introduction to Model Context Protocol*.
 
-## Prerequisites
+Claude runs through the Claude Code CLI, so **no API key or `.env` file is needed**.
 
-- Python 3.10 to 3.13
-- [Claude Code](https://claude.com/claude-code) installed and logged in (run `claude` once to check)
+## System requirements
+
+| Requirement | Version | Used for | Tested with |
+|---|---|---|---|
+| OS | Windows, macOS or Linux | | Windows 11 |
+| Python | 3.10 to 3.13 | Server, client, chat app | 3.13 |
+| [uv](https://github.com/astral-sh/uv) | Any recent version | Installing and running everything | 0.13.12 |
+| [Claude Code](https://claude.com/claude-code) | Installed and logged in (check with `claude -p "say hi"`) | Claude in the chat app | 2.1.336 |
+| Node.js | Current LTS | MCP Inspector | 24.20.0 |
 
 ## Setup
 
-### Step 1: Configuration
-
-No `.env` file or API key is needed. To pick a model, set `CLAUDE_MODEL` at the top
-of `main.py` (e.g. `"sonnet"`); empty uses your Claude Code default. The app uses
-`uv` to start the MCP server when it is installed, otherwise the current Python.
-
-The app starts one `claude -p` process (stream-json) for the whole chat. Claude Code
-connects to `mcp_server.py` itself and runs its tools; the app's own MCP client
-handles `@` mentions and `/` commands.
-
-### Step 2: Install dependencies
-
-#### Option 1: Setup with uv (Recommended)
-
-[uv](https://github.com/astral-sh/uv) is a fast Python package installer and resolver.
-
-1. Install uv, if not already installed:
-
 ```bash
-pip install uv
+cd mcp-capstone
+uv sync
 ```
 
-2. Create and activate a virtual environment:
+## T1: Tools
+
+The server (`mcp_server.py`) has two tools:
+
+| Tool | What it does |
+|---|---|
+| `read_doc_contents(doc_id)` | Returns a document's text |
+| `edit_document(doc_id, old_str, new_str)` | Replaces text in a document |
+
+**Test in the MCP Inspector:**
 
 ```bash
-uv venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+uv run mcp dev mcp_server.py
 ```
 
-3. Install dependencies:
+If that fails, use `npx @modelcontextprotocol/inspector uv run mcp_server.py`.
+
+1. Open the link it prints (http://127.0.0.1:6274, with the `MCP_PROXY_AUTH_TOKEN` part). On the first run, answer `y` to install the Inspector.
+2. Click **Connect**, open **Tools**, then **List Tools**.
+3. Run `read_doc_contents` with `report.pdf`.
+4. Run `edit_document` with `report.pdf`, `20m`, `25m`, then read `report.pdf` again to see `25m`.
+5. Bad input: read `missing.txt`, or edit with `old_str` set to `xyz`. Each shows a clear error.
+
+## T2: Client and tool calls
+
+`mcp_client.py` connects to the server, lists the tools and calls them.
 
 ```bash
-uv pip install -e .
+uv run mcp_client.py
 ```
 
-4. Run the project
+Checks 1-6 list the tools, read and edit a document, and check the error for bad
+input. Each check prints `PASS` or `FAIL`, and the run ends with `All checks passed`.
+
+## T3: Resources and prompt
+
+| Type | Name | Returns |
+|---|---|---|
+| Direct resource | `docs://documents` | JSON list of doc ids |
+| Templated resource | `docs://documents/{doc_id}` | One doc as text |
+| Prompt | `format(doc_id)` | Asks Claude to rewrite a doc in Markdown |
+
+**Scripted test:** the same `uv run mcp_client.py`. Checks 7-11 read both resources,
+check the unknown-id error, list the prompts, and get the `format` prompt.
+
+**In the Inspector:** open **Resources** and **Prompts** to read them by hand.
+
+**End to end with Claude:**
 
 ```bash
 uv run main.py
 ```
 
-#### Option 2: Setup without uv
+| Type | What happens |
+|---|---|
+| `What is @deposition.md about?` | The app reads the doc through the resource and adds it to your message |
+| `/format plan.md` | The app gets the prompt; Claude calls `read_doc_contents` and `edit_document` and returns the doc in Markdown |
 
-1. Create and activate a virtual environment:
+Type `@` or `/` and press Tab to autocomplete. Press Ctrl+C to quit.
 
-```bash
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-```
+## How it works
 
-2. Install dependencies:
+- `main.py` starts the server through `MCPClient`, plus one `claude -p` process for the whole chat.
+- Claude Code connects to `mcp_server.py` itself and runs its tools. Tool calls print as `[tool] ...`.
+- The app's own client handles `@` (resources) and `/` (prompts).
+- To pick a model, set `CLAUDE_MODEL` at the top of `main.py` (e.g. `"sonnet"`). Empty uses your Claude Code default.
+- Documents live in memory, so edits are reset every time the server restarts.
 
-```bash
-pip install prompt-toolkit "mcp[cli]>=1.8.0,<2" "certifi==2026.10.18"
-```
-
-3. Run the project
-
-```bash
-python main.py
-```
-
-## Usage
-
-### Basic Interaction
-
-Simply type your message and press Enter to chat with the model.
-
-### Document Retrieval
-
-Use the @ symbol followed by a document ID to include document content in your query:
-
-```
-> Tell me about @deposition.md
-```
-
-### Commands
-
-Use the / prefix to execute commands defined in the MCP server:
-
-```
-> /format deposition.md
-```
-
-Commands will auto-complete when you press Tab.
-
-## Development
-
-### Adding New Documents
-
-Edit the `mcp_server.py` file to add new documents to the `docs` dictionary.
-
-### Implementing MCP Features
-
-To fully implement the MCP features:
-
-1. Complete the TODOs in `mcp_server.py`
-2. Implement the missing functionality in `mcp_client.py`
-
-### Linting and Typing Check
-
-There are no lint or type checks implemented.
+| File | Purpose |
+|---|---|
+| `mcp_server.py` | MCP server: tools, resources, prompt |
+| `mcp_client.py` | MCP client, plus the scripted test run |
+| `main.py` | Starts the chat app |
+| `core/claude.py` | Talks to Claude through the Claude Code CLI |
+| `core/` (other files) | Chat loop, `@` and `/` handling, terminal UI |

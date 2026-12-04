@@ -1,9 +1,11 @@
 import sys
+import json
 import asyncio
 from typing import Optional, Any
 from contextlib import AsyncExitStack
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
+from pydantic import AnyUrl
 
 
 class MCPClient:
@@ -51,16 +53,22 @@ class MCPClient:
         return await self.session().call_tool(tool_name, tool_input)
 
     async def list_prompts(self) -> list[types.Prompt]:
-        # TODO: Return a list of prompts defined by the MCP server
-        return []
+        result = await self.session().list_prompts()
+        return result.prompts
 
     async def get_prompt(self, prompt_name, args: dict[str, str]):
-        # TODO: Get a particular prompt defined by the MCP server
-        return []
+        result = await self.session().get_prompt(prompt_name, args)
+        return result.messages
 
     async def read_resource(self, uri: str) -> Any:
-        # TODO: Read a resource, parse the contents and return it
-        return []
+        result = await self.session().read_resource(AnyUrl(uri))
+        resource = result.contents[0]
+
+        if isinstance(resource, types.TextResourceContents):
+            if resource.mimeType == "application/json":
+                return json.loads(resource.text)
+
+            return resource.text
 
     async def cleanup(self):
         await self._exit_stack.aclose()
@@ -78,7 +86,8 @@ class MCPClient:
         await self.cleanup()
 
 
-# For testing (T2): a scripted run that lists the tools and calls each one.
+# For testing (T2, T3): a scripted run that calls each tool, reads both
+# resources and gets the prompt.
 # Run from the project folder: uv run mcp_client.py
 
 
@@ -135,6 +144,49 @@ async def main():
             {"doc_id": "report.pdf", "old_str": "xyz", "new_str": "abc"},
         )
         check("edit missing text gives an error", result.isError, result_text(result))
+
+        # ---- T3: resources and prompts ----
+
+        # 5. Direct resource: JSON list of doc ids
+        doc_ids = await client.read_resource("docs://documents")
+        check(
+            "read docs://documents (direct)",
+            isinstance(doc_ids, list) and "report.pdf" in doc_ids,
+            f"doc ids: {doc_ids}",
+        )
+
+        # 6. Templated resource: one doc as plain text
+        content = await client.read_resource("docs://documents/plan.md")
+        check(
+            "read docs://documents/plan.md (templated)",
+            isinstance(content, str) and "plan" in content,
+            content,
+        )
+
+        # 7. Templated resource with an unknown id raises an error
+        try:
+            await client.read_resource("docs://documents/missing.txt")
+            check("read unknown doc resource gives an error", False, "no error")
+        except Exception as e:
+            check("read unknown doc resource gives an error", True, str(e))
+
+        # 8. List the prompts and get the format prompt
+        prompts = await client.list_prompts()
+        check(
+            "list_prompts",
+            "format" in [p.name for p in prompts],
+            f"prompts: {[p.name for p in prompts]}",
+        )
+
+        messages = await client.get_prompt("format", {"doc_id": "plan.md"})
+        prompt_text = messages[0].content.text if messages else ""
+        check(
+            "get_prompt format plan.md",
+            len(messages) == 1
+            and messages[0].role == "user"
+            and "plan.md" in prompt_text,
+            f"{len(messages)} message(s), role={messages[0].role if messages else None}",
+        )
 
         print(f"\n{'All checks passed' if failures == 0 else f'{failures} check(s) failed'}")
         if failures:
