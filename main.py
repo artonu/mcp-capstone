@@ -1,7 +1,7 @@
 import asyncio
 import sys
 import os
-from dotenv import load_dotenv
+import shutil
 from contextlib import AsyncExitStack
 
 from mcp_client import MCPClient
@@ -10,29 +10,34 @@ from core.claude import Claude
 from core.cli_chat import CliChat
 from core.cli import CliApp
 
-load_dotenv()
-
-# Anthropic Config
-claude_model = os.getenv("CLAUDE_MODEL", "")
-anthropic_api_key = os.getenv("ANTHROPIC_API_KEY", "")
-
-
-assert claude_model, "Error: CLAUDE_MODEL cannot be empty. Update .env"
-assert anthropic_api_key, (
-    "Error: ANTHROPIC_API_KEY cannot be empty. Update .env"
-)
+# Claude runs through the Claude Code CLI (your Claude Code login), so no
+# API key or .env file is needed. Set a model here, e.g. "sonnet" or "opus",
+# or leave it empty to use your Claude Code default.
+CLAUDE_MODEL = ""
 
 
 async def main():
-    claude_service = Claude(model=claude_model)
-
     server_scripts = sys.argv[1:]
     clients = {}
 
+    # Use uv when it is installed, otherwise the current Python.
     command, args = (
         ("uv", ["run", "mcp_server.py"])
-        if os.getenv("USE_UV", "0") == "1"
-        else ("python", ["mcp_server.py"])
+        if shutil.which("uv")
+        else (sys.executable, ["mcp_server.py"])
+    )
+
+    # Claude Code connects to the same MCP server(s) and runs their tools.
+    mcp_servers = {"documents": {"command": command, "args": args}}
+    for i, server_script in enumerate(server_scripts):
+        mcp_servers[f"server{i}"] = {
+            "command": "uv",
+            "args": ["run", server_script],
+        }
+    claude_service = Claude(
+        model=CLAUDE_MODEL,
+        mcp_servers=mcp_servers,
+        cwd=os.path.dirname(os.path.abspath(__file__)),
     )
 
     async with AsyncExitStack() as stack:
@@ -56,7 +61,10 @@ async def main():
 
         cli = CliApp(chat)
         await cli.initialize()
-        await cli.run()
+        try:
+            await cli.run()
+        finally:
+            claude_service.close()
 
 
 if __name__ == "__main__":

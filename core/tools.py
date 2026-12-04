@@ -2,7 +2,11 @@ import json
 from typing import Optional, Literal, List
 from mcp.types import CallToolResult, Tool, TextContent
 from mcp_client import MCPClient
-from anthropic.types import Message, ToolResultBlockParam
+from typing import Any
+
+# Plain dicts replace the anthropic SDK types (no API key needed).
+Message = Any
+ToolResultBlockParam = dict
 
 
 class ToolManager:

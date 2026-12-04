@@ -1,21 +1,23 @@
 # MCP Chat
 
-MCP Chat is a command-line interface application that enables interactive chat capabilities with AI models through the Anthropic API. The application supports document retrieval, command-based prompts, and extensible tool integrations via the MCP (Model Context Protocol) architecture.
+MCP Chat is a command-line interface application that enables interactive chat capabilities with Claude through the Claude Code CLI (no API key needed). The application supports document retrieval, command-based prompts, and extensible tool integrations via the MCP (Model Context Protocol) architecture.
 
 ## Prerequisites
 
 - Python 3.10 to 3.13
-- Anthropic API Key
+- [Claude Code](https://claude.com/claude-code) installed and logged in (run `claude` once to check)
 
 ## Setup
 
-### Step 1: Configure the environment variables
+### Step 1: Configuration
 
-1. Create or edit the `.env` file in the project root and verify that the following variables are set correctly:
+No `.env` file or API key is needed. To pick a model, set `CLAUDE_MODEL` at the top
+of `main.py` (e.g. `"sonnet"`); empty uses your Claude Code default. The app uses
+`uv` to start the MCP server when it is installed, otherwise the current Python.
 
-```
-ANTHROPIC_API_KEY=""  # Enter your Anthropic API secret key
-```
+The app starts one `claude -p` process (stream-json) for the whole chat. Claude Code
+connects to `mcp_server.py` itself and runs its tools; the app's own MCP client
+handles `@` mentions and `/` commands.
 
 ### Step 2: Install dependencies
 
@@ -57,10 +59,10 @@ python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 ```
 
-2. Install dependencies, and set `USE_UV=0` in the `.env` file:
+2. Install dependencies:
 
 ```bash
-pip install "anthropic<1" python-dotenv prompt-toolkit "mcp[cli]>=1.8.0,<2" "certifi==2026.10.18"
+pip install prompt-toolkit "mcp[cli]>=1.8.0,<2" "certifi==2026.10.18"
 ```
 
 3. Run the project

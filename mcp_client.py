@@ -66,6 +66,10 @@ class MCPClient:
     async def cleanup(self):
         await self._exit_stack.aclose()
         self._session = None
+        # Windows: let asyncio finish closing the server's pipes before the
+        # event loop shuts down, or Python prints "Exception ignored in
+        # _ProactorBasePipeTransport.__del__" on exit.
+        await asyncio.sleep(0.1)
 
     async def __aenter__(self):
         await self.connect()
