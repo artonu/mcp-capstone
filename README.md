@@ -82,6 +82,34 @@ uv run main.py
 
 Type `@` or `/` and press Tab to autocomplete. Press Ctrl+C to quit.
 
+## T4: Worklog MCP (real use case)
+
+A separate server in `worklog/` that keeps a daily work log. Logs are kept in
+memory for now, so they are cleared when the server stops.
+
+| Tool | What it does |
+|---|---|
+| `add_log` | Add an entry: date, ticket URL, title, start/end time, description |
+| `edit_log` | Change only the given fields of an entry |
+| `delete_log` | Delete an entry by id |
+| `get_logs` | List one day, or a date range |
+| `search_logs` | Find entries by ticket id or title |
+| `get_totals` | Exact total time per date, ticket or title |
+
+**Test in the MCP Inspector:**
+
+```bash
+uv run mcp dev worklog/mcp_worklog_server.py
+```
+
+1. Click **Connect**, open **Tools**, then **List Tools**. You should see the 6 tools.
+2. Run `add_log` with date `2026-12-04`, ticket_url `https://jira.example.com/browse/PROJ-12`,
+   title `Fix login`, start_time `10:00`, end_time `12:30`. The result shows `id` 1 and `duration_min` 150.
+3. Run `edit_log` with log_id `1` and end_time `13:00`, then `get_logs` with start_date `2026-12-04`.
+4. Run `search_logs` with `PROJ-12`, and `get_totals` with start_date `2026-12-01`, end_date `2026-12-31`.
+5. Bad input: `add_log` with date `04-12-2026`, or end_time before start_time. Each shows a clear error.
+6. Run `delete_log` with log_id `1`.
+
 ## How it works
 
 - `main.py` starts the server through `MCPClient`, plus one `claude -p` process for the whole chat.
@@ -97,3 +125,4 @@ Type `@` or `/` and press Tab to autocomplete. Press Ctrl+C to quit.
 | `main.py` | Starts the chat app |
 | `core/claude.py` | Talks to Claude through the Claude Code CLI |
 | `core/` (other files) | Chat loop, `@` and `/` handling, terminal UI |
+| `worklog/` | T4 worklog server and its storage |

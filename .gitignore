@@ -1,17 +1,18 @@
-# Secrets
+# Secrets (none are needed, but never commit them if added later)
 .env
 .env.*
-!.env.example
 
-# Python
+# Python / uv
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 *.egg-info/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
-# Worklog data and generated output
+# Worklog data (T4): personal work logs and generated reports
 *.db
 *.sqlite
 *.sqlite3
@@ -22,6 +23,10 @@ reports/
 .vscode/
 .DS_Store
 Thumbs.db
+*.tmp
 
-# Claude Code local settings
+# Claude Code: personal settings stay local; .mcp.json is shared and committed
 .claude/settings.local.json
+
+# Personal notes and plans (not part of the submission)
+docs/
