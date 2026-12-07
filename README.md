@@ -87,6 +87,10 @@ Type `@` or `/` and press Tab to autocomplete. Press Ctrl+C to quit.
 A separate server in `worklog/` that keeps a daily work log. Logs are kept in
 memory for now, so they are cleared when the server stops.
 
+### Step 1: Tools
+
+The server (`worklog/mcp_worklog_server.py`) has six tools:
+
 | Tool | What it does |
 |---|---|
 | `add_log` | Add an entry: date, ticket URL, title, start/end time, description |
@@ -110,6 +114,53 @@ uv run mcp dev worklog/mcp_worklog_server.py
 5. Bad input: `add_log` with date `04-12-2026`, or end_time before start_time. Each shows a clear error.
 6. Run `delete_log` with log_id `1`.
 
+### Step 2: Client and tool calls
+
+`worklog/test_client.py` connects with the course `MCPClient`, lists the tools and
+calls each one.
+
+```bash
+uv run worklog/test_client.py
+```
+
+14 checks: every tool, plus clear errors for bad input. Each prints `PASS` or `FAIL`,
+and the run ends with `All checks passed`.
+
+### Use with the Claude desktop app
+
+1. In the Claude desktop app, open **Settings → Developer → Edit Config**. This opens
+   `claude_desktop_config.json` (on Windows: `%APPDATA%\Claude\claude_desktop_config.json`).
+2. Add the worklog server. Change the path to where you cloned this project:
+
+   ```json
+   {
+     "mcpServers": {
+       "worklog": {
+         "command": "uv",
+         "args": [
+           "--directory", "C:\\path\\to\\mcp-capstone",
+           "run", "worklog/mcp_worklog_server.py"
+         ]
+       }
+     }
+   }
+   ```
+
+   If the file already has an `mcpServers` section, add only the `"worklog"` entry to it.
+   If the app cannot find `uv`, use its full path as `command` (find it with `where uv`
+   on Windows or `which uv` on macOS/Linux).
+3. Quit the app completely (also from the system tray) and open it again.
+4. Start a new chat. `worklog` should be listed, and switched on, in the chat's
+   tools (connectors) menu below the message box. Then try:
+
+   | Type | What happens |
+   |---|---|
+   | `Log today: PROJ-12 https://jira.example.com/browse/PROJ-12 10:00-12:30 fixed login timeout` | Claude calls `add_log` |
+   | `Change the PROJ-12 end time to 13:00` | `search_logs`, then `edit_log` |
+   | `How many hours did I spend on PROJ-12 this month?` | `get_totals` |
+
+   The app asks you to allow each tool the first time it is used.
+
 ## How it works
 
 - `main.py` starts the server through `MCPClient`, plus one `claude -p` process for the whole chat.
@@ -125,4 +176,4 @@ uv run mcp dev worklog/mcp_worklog_server.py
 | `main.py` | Starts the chat app |
 | `core/claude.py` | Talks to Claude through the Claude Code CLI |
 | `core/` (other files) | Chat loop, `@` and `/` handling, terminal UI |
-| `worklog/` | T4 worklog server and its storage |
+| `worklog/` | T4 worklog server, storage and client test |
