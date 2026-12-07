@@ -126,6 +126,31 @@ uv run worklog/test_client.py
 14 checks: every tool, plus clear errors for bad input. Each prints `PASS` or `FAIL`,
 and the run ends with `All checks passed`.
 
+### Step 3: Resources, prompts and reports
+
+| Type | Name | Returns |
+|---|---|---|
+| Tool | `generate_report(start_date, end_date, template, summary_text)` | Fills a template and saves it to `reports/` |
+| Direct resource | `worklog://today` | Today's entries (JSON) |
+| Direct resource | `worklog://templates` | Report template names (JSON) |
+| Templated resource | `worklog://date/{day}` | One day's entries (JSON) |
+| Templated resource | `worklog://ticket/{ticket_id}` | One ticket's entries (JSON) |
+| Templated resource | `worklog://templates/{name}` | One template's text |
+| Prompt | `log_work` | Turns your notes into `add_log` calls |
+| Prompt | `daily_summary(day)` | End-of-day summary for a date |
+| Prompt | `monthly_report(month, template)` | Writes highlights and saves a monthly report |
+
+Report templates are Jinja2 files in `worklog/templates/` (`monthly`, `daily`, `by_ticket`).
+Edit a template to change the report layout; no code change is needed.
+
+**Scripted test:** the same `uv run worklog/test_client.py`, now 24 checks. It adds the
+report, a bad template name, all 5 resources, the prompt list, and the `monthly_report`
+prompt with a good and a bad month. Reports go to a temporary folder. The `ERROR ...
+month 'December' is not valid` line is the server logging the expected bad-month check.
+
+**In the Inspector:** add a log in **Tools**, then open **Resources** (including
+**Resource Templates**) and **Prompts**. Get `monthly_report` with month `2026-12`.
+
 ### Use with the Claude desktop app
 
 1. In the Claude desktop app, open **Settings → Developer → Edit Config**. This opens
@@ -159,7 +184,12 @@ and the run ends with `All checks passed`.
    | `Change the PROJ-12 end time to 13:00` | `search_logs`, then `edit_log` |
    | `How many hours did I spend on PROJ-12 this month?` | `get_totals` |
 
+   | `Create my monthly report for 2026-12` | `get_totals`, then `generate_report` |
+
    The app asks you to allow each tool the first time it is used.
+5. Resources and prompts: click **+** below the message box, then pick `worklog`. Choose
+   a resource (e.g. today's logs) to attach it, or a prompt (e.g. `monthly_report`) and
+   fill in its arguments.
 
 ## How it works
 
@@ -176,4 +206,4 @@ and the run ends with `All checks passed`.
 | `main.py` | Starts the chat app |
 | `core/claude.py` | Talks to Claude through the Claude Code CLI |
 | `core/` (other files) | Chat loop, `@` and `/` handling, terminal UI |
-| `worklog/` | T4 worklog server, storage and client test |
+| `worklog/` | T4 worklog server, storage, reports, templates and client test |

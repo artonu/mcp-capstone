@@ -1,14 +1,17 @@
-"""Scripted test of the worklog tools, using the course MCPClient.
+"""Scripted test of the worklog server, using the course MCPClient.
 
 Run from the project folder:  uv run worklog/test_client.py
 
-It lists the tools and calls each one, including bad input. The server keeps
-logs in memory, so every run starts empty.
+It calls every tool, reads every resource and gets the prompts. The server
+keeps logs in memory, so every run starts empty. Reports go to a temporary
+folder, so your reports/ folder is not touched.
 """
 
 import asyncio
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,15 +41,18 @@ def data(result: types.CallToolResult):
 
 
 async def main():
+    tmp = tempfile.mkdtemp()
+    env = {**os.environ, "WORKLOG_REPORTS": str(Path(tmp) / "reports")}
     server = str(ROOT / "worklog" / "mcp_worklog_server.py")
 
     async with MCPClient(
         # If using Python without UV, update command to 'python' and keep only `server` in args.
-        command="uv", args=["run", "--project", str(ROOT), server]
+        command="uv", args=["run", "--project", str(ROOT), server], env=env
     ) as client:
+        # ---- tools ----
         names = [t.name for t in await client.list_tools()]
         expected = {"add_log", "edit_log", "delete_log", "get_logs",
-                    "search_logs", "get_totals"}
+                    "search_logs", "get_totals", "generate_report"}
         check("list_tools", expected <= set(names), str(names))
 
         r = await client.call_tool("add_log", {
@@ -85,6 +91,14 @@ async def main():
               s["total_minutes"] == 330 and top["key"] == "PROJ-12" and top["minutes"] == 270,
               f"total={s['total_minutes']} top={top['key']}:{top['minutes']}")
 
+        r = await client.call_tool("generate_report", {
+            "start_date": "2026-12-01", "end_date": "2026-12-31",
+            "template": "monthly", "summary_text": "- Fixed the login timeout"})
+        rep = data(r)
+        check("generate_report monthly",
+              not r.isError and Path(rep["path"]).exists() and "5h 30m" in rep["content"],
+              rep.get("path", str(rep)))
+
         r = await client.call_tool("delete_log", {"log_id": first["id"]})
         check("delete_log", not r.isError)
 
@@ -98,11 +112,43 @@ async def main():
                          "start_time": "12:00", "end_time": "11:00"}, "must be after"),
             ("edit_log", {"log_id": 999, "title": "x"}, "No log with id 999"),
             ("get_logs", {"start_date": "2026-12-05", "end_date": "2026-12-01"}, "is before"),
+            ("generate_report", {"start_date": "2026-12-01", "end_date": "2026-12-31",
+                                 "template": "nope"}, "not found"),
         ]
         for tool, args, expect in bad:
             r = await client.call_tool(tool, args)
             msg = data(r)
             check(f"{tool} bad input -> error", r.isError and expect in str(msg), str(msg))
+
+        # ---- resources ----
+        today = await client.read_resource("worklog://today")
+        check("read worklog://today (direct)", isinstance(today, dict) and "logs" in today)
+
+        tpl = await client.read_resource("worklog://templates")
+        check("read worklog://templates (direct)", {"monthly", "daily", "by_ticket"} <= set(tpl), str(tpl))
+
+        day = await client.read_resource("worklog://date/2026-12-04")
+        check("read worklog://date/{day} (templated)", day["count"] == 1, f"count={day['count']}")
+
+        ticket = await client.read_resource("worklog://ticket/PROJ-12")
+        check("read worklog://ticket/{id} (templated)", ticket["count"] == 1, f"count={ticket['count']}")
+
+        src = await client.read_resource("worklog://templates/monthly")
+        check("read worklog://templates/{name} (templated)", "{{" in src)
+
+        # ---- prompts ----
+        prompts = [p.name for p in await client.list_prompts()]
+        check("list_prompts", {"log_work", "daily_summary", "monthly_report"} <= set(prompts), str(prompts))
+
+        msgs = await client.get_prompt("monthly_report", {"month": "2026-12"})
+        check("get_prompt monthly_report 2026-12",
+              len(msgs) == 1 and "2026-12-31" in msgs[0].content.text)
+
+        try:
+            await client.get_prompt("monthly_report", {"month": "December"})
+            check("get_prompt bad month -> error", False, "no error")
+        except Exception as e:
+            check("get_prompt bad month -> error", "YYYY-MM" in str(e), str(e))
 
     print(f"\n{'All checks passed' if failures == 0 else f'{failures} check(s) failed'}")
 

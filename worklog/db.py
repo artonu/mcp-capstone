@@ -4,6 +4,7 @@ Bad input raises ValueError with a short, readable message, which the MCP
 server passes back to Claude. Logs are kept in memory while the server runs.
 """
 
+import calendar
 import re
 from datetime import datetime
 from urllib.parse import urlparse
@@ -34,6 +35,13 @@ def check_date(value: str, name: str = "date") -> str:
 
 def check_time(value: str, name: str) -> str:
     return _check_datetime(value, "%H:%M", name, "24-hour HH:MM, e.g. 09:30")
+
+
+def check_month(value: str) -> tuple[str, str]:
+    """'2026-12' -> ('2026-12-01', '2026-12-31')."""
+    month = _check_datetime(value, "%Y-%m", "month", "YYYY-MM, e.g. 2026-12")
+    year, mon = map(int, month.split("-"))
+    return f"{month}-01", f"{month}-{calendar.monthrange(year, mon)[1]:02d}"
 
 
 def check_range(start_date: str, end_date: str | None) -> tuple[str, str]:
