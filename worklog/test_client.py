@@ -2,9 +2,9 @@
 
 Run from the project folder:  uv run worklog/test_client.py
 
-It calls every tool, reads every resource and gets the prompts. The server
-keeps logs in memory, so every run starts empty. Reports go to a temporary
-folder, so your reports/ folder is not touched.
+It calls every tool, reads every resource and gets the prompts, then restarts
+the server to check the logs were saved. It uses a temporary database and
+reports folder, so your real worklog.db and reports/ are never touched.
 """
 
 import asyncio
@@ -42,7 +42,11 @@ def data(result: types.CallToolResult):
 
 async def main():
     tmp = tempfile.mkdtemp()
-    env = {**os.environ, "WORKLOG_REPORTS": str(Path(tmp) / "reports")}
+    env = {
+        **os.environ,
+        "WORKLOG_DB": str(Path(tmp) / "test.db"),
+        "WORKLOG_REPORTS": str(Path(tmp) / "reports"),
+    }
     server = str(ROOT / "worklog" / "mcp_worklog_server.py")
 
     async with MCPClient(
@@ -149,6 +153,11 @@ async def main():
             check("get_prompt bad month -> error", False, "no error")
         except Exception as e:
             check("get_prompt bad month -> error", "YYYY-MM" in str(e), str(e))
+
+    # ---- a new server process reads the same database ----
+    async with MCPClient(command="uv", args=["run", "--project", str(ROOT), server], env=env) as client:
+        r = await client.call_tool("get_logs", {"start_date": "2026-12-01", "end_date": "2026-12-31"})
+        check("logs kept after restart (SQLite)", data(r)["count"] == 2, f"count={data(r)['count']}")
 
     print(f"\n{'All checks passed' if failures == 0 else f'{failures} check(s) failed'}")
 

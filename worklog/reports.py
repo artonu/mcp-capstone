@@ -64,7 +64,7 @@ def generate(start_date: str, end_date: str, template: str, summary_text: str) -
         "days_worked": len(by_date["groups"]),
         "by_date": by_date["groups"],
         "by_ticket": by_ticket["groups"],
-        "logs": db.get_logs(start_date, end_date)["logs"],
+        "logs": db.all_logs(start_date, end_date),
         "summary": (summary_text or "").strip(),
     }
     content = env.get_template(f"{template}.md").render(**data)

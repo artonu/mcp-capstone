@@ -1,18 +1,47 @@
-"""Storage and input checks for the worklog.
+"""SQLite storage and input checks for the worklog.
 
 Bad input raises ValueError with a short, readable message, which the MCP
-server passes back to Claude. Logs are kept in memory while the server runs.
+server passes back to Claude. Totals are calculated in SQL, so Claude never
+adds up hours itself.
 """
 
 import calendar
+import os
 import re
+import sqlite3
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlparse
 
-_logs: list[dict] = []
-_next_id = 1
+DB_PATH = os.environ.get("WORKLOG_DB", str(Path(__file__).parent / "worklog.db"))
+
+# Most rows one list or search returns, so a tool result stays small.
+MAX_ROWS = 200
+
+COLUMNS = "id, date, ticket_url, ticket_id, title, description, start_time, end_time, duration_min"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS logs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    date         TEXT    NOT NULL,   -- YYYY-MM-DD
+    ticket_url   TEXT    NOT NULL,
+    ticket_id    TEXT    NOT NULL,   -- e.g. PROJ-123, taken from the URL
+    title        TEXT    NOT NULL,
+    description  TEXT    NOT NULL DEFAULT '',
+    start_time   TEXT    NOT NULL,   -- HH:MM
+    end_time     TEXT    NOT NULL,   -- HH:MM
+    duration_min INTEGER NOT NULL
+);
+"""
 
 GROUP_COLUMNS = {"date": "date", "ticket": "ticket_id", "title": "title"}
+
+
+def connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
 
 
 # ---------- input checks ----------
@@ -101,77 +130,97 @@ def _clean(date, ticket_url, title, description, start_time, end_time) -> dict:
 # ---------- operations ----------
 
 
-def _find(log_id: int) -> dict:
-    for log in _logs:
-        if log["id"] == log_id:
-            return log
-    raise ValueError(f"No log with id {log_id}. Use get_logs or search_logs to find the id.")
+def _find(conn: sqlite3.Connection, log_id: int) -> dict:
+    row = conn.execute(f"SELECT {COLUMNS} FROM logs WHERE id = ?", (log_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"No log with id {log_id}. Use get_logs or search_logs to find the id.")
+    return dict(row)
 
 
-def _in_range(start_date: str, end_date: str) -> list[dict]:
-    logs = [log for log in _logs if start_date <= log["date"] <= end_date]
-    return sorted(logs, key=lambda log: (log["date"], log["start_time"]))
+def _list(where: str, params: tuple, order: str = "date, start_time") -> dict:
+    with connect() as conn:
+        rows = conn.execute(
+            f"SELECT {COLUMNS} FROM logs WHERE {where} ORDER BY {order} LIMIT ?",
+            (*params, MAX_ROWS + 1),
+        ).fetchall()
+    return {
+        "count": min(len(rows), MAX_ROWS),
+        "truncated": len(rows) > MAX_ROWS,
+        "logs": [dict(r) for r in rows[:MAX_ROWS]],
+    }
 
 
 def add_log(date, ticket_url, title, description, start_time, end_time) -> dict:
-    global _next_id
-    log = {"id": _next_id, **_clean(date, ticket_url, title, description, start_time, end_time)}
-    _next_id += 1
-    _logs.append(log)
-    return log
+    data = _clean(date, ticket_url, title, description, start_time, end_time)
+    with connect() as conn:
+        cur = conn.execute(
+            f"INSERT INTO logs ({', '.join(data)}) VALUES ({', '.join(':' + k for k in data)})",
+            data,
+        )
+        return _find(conn, cur.lastrowid)
 
 
 def edit_log(log_id: int, **changes) -> dict:
     changes = {k: v for k, v in changes.items() if v is not None}
     if not changes:
         raise ValueError("Nothing to change. Give at least one field to update.")
-    log = _find(log_id)
-    m = {**log, **changes}
-    log.update(_clean(m["date"], m["ticket_url"], m["title"],
-                      m["description"], m["start_time"], m["end_time"]))
-    return log
+    with connect() as conn:
+        m = {**_find(conn, log_id), **changes}
+        data = _clean(m["date"], m["ticket_url"], m["title"],
+                      m["description"], m["start_time"], m["end_time"])
+        conn.execute(
+            f"UPDATE logs SET {', '.join(k + ' = :' + k for k in data)} WHERE id = :id",
+            {**data, "id": log_id},
+        )
+        return _find(conn, log_id)
 
 
 def delete_log(log_id: int) -> dict:
-    log = _find(log_id)
-    _logs.remove(log)
-    return log
+    with connect() as conn:
+        log = _find(conn, log_id)
+        conn.execute("DELETE FROM logs WHERE id = ?", (log_id,))
+        return log
 
 
 def get_logs(start_date: str, end_date: str | None = None) -> dict:
-    logs = _in_range(*check_range(start_date, end_date))
-    return {"count": len(logs), "logs": logs}
+    return _list("date BETWEEN ? AND ?", check_range(start_date, end_date))
 
 
 def search_logs(query: str) -> dict:
-    query = check_text(query, "query").lower()
-    logs = [log for log in _logs
-            if query in log["ticket_id"].lower() or query in log["title"].lower()]
-    logs.sort(key=lambda log: (log["date"], log["start_time"]), reverse=True)
-    return {"count": len(logs), "logs": logs}
+    pattern = f"%{check_text(query, 'query')}%"
+    return _list("ticket_id LIKE ? OR title LIKE ?", (pattern, pattern),
+                 order="date DESC, start_time")
 
 
 def totals(start_date: str, end_date: str | None, group_by: str) -> dict:
-    """Exact total minutes and entry count per date, ticket or title."""
+    """Exact total minutes and entry count per date, ticket or title (in SQL)."""
     start_date, end_date = check_range(start_date, end_date)
     if group_by not in GROUP_COLUMNS:
         raise ValueError(f"group_by '{group_by}' is not valid. Use one of: date, ticket, title.")
-    column = GROUP_COLUMNS[group_by]
-
-    groups: dict[str, dict] = {}
-    for log in _in_range(start_date, end_date):
-        g = groups.setdefault(log[column], {"key": log[column], "entries": 0, "minutes": 0})
-        g["entries"] += 1
-        g["minutes"] += log["duration_min"]
-
-    result = list(groups.values())
-    if group_by != "date":
-        result.sort(key=lambda g: g["minutes"], reverse=True)
+    column = GROUP_COLUMNS[group_by]  # from the allow-list, so safe in the SQL text
+    order = "key" if group_by == "date" else "minutes DESC"
+    with connect() as conn:
+        rows = conn.execute(
+            f"SELECT {column} AS key, COUNT(*) AS entries, SUM(duration_min) AS minutes "
+            f"FROM logs WHERE date BETWEEN ? AND ? GROUP BY key ORDER BY {order}",
+            (start_date, end_date),
+        ).fetchall()
+    groups = [dict(r) for r in rows]
     return {
         "start_date": start_date,
         "end_date": end_date,
         "group_by": group_by,
-        "total_entries": sum(g["entries"] for g in result),
-        "total_minutes": sum(g["minutes"] for g in result),
-        "groups": result,
+        "total_entries": sum(g["entries"] for g in groups),
+        "total_minutes": sum(g["minutes"] for g in groups),
+        "groups": groups,
     }
+
+
+def all_logs(start_date: str, end_date: str) -> list[dict]:
+    """Every entry in a range, for reports (no row cap: reports go to a file)."""
+    with connect() as conn:
+        rows = conn.execute(
+            f"SELECT {COLUMNS} FROM logs WHERE date BETWEEN ? AND ? ORDER BY date, start_time",
+            (start_date, end_date),
+        ).fetchall()
+    return [dict(r) for r in rows]

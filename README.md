@@ -84,8 +84,8 @@ Type `@` or `/` and press Tab to autocomplete. Press Ctrl+C to quit.
 
 ## T4: Worklog MCP (real use case)
 
-A separate server in `worklog/` that keeps a daily work log. Logs are kept in
-memory for now, so they are cleared when the server stops.
+A separate server in `worklog/` that keeps a daily work log. Logs are saved in a
+SQLite file (step 4), so they are kept after a restart.
 
 ### Step 1: Tools
 
@@ -150,6 +150,20 @@ month 'December' is not valid` line is the server logging the expected bad-month
 
 **In the Inspector:** add a log in **Tools**, then open **Resources** (including
 **Resource Templates**) and **Prompts**. Get `monthly_report` with month `2026-12`.
+
+### Step 4: SQLite storage
+
+Logs are saved in `worklog/worklog.db`, which is created on first use and ignored by
+git. To use another file, set the `WORKLOG_DB` environment variable to its path.
+Every server process that uses the same file sees the same logs, for example the
+desktop app's Chat and Code tabs.
+
+**Scripted test:** the same `uv run worklog/test_client.py`, now 25 checks. It uses a
+temporary database, and the last check starts a new server process and reads the
+logs saved by the first one.
+
+**By hand:** in the Inspector, add a log, stop the Inspector (Ctrl+C), start it again
+and run `get_logs`. The log is still there.
 
 ### Use with the Claude desktop app
 
