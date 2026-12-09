@@ -132,10 +132,13 @@ async def main():
         check("read worklog://templates (direct)", {"monthly", "daily", "by_ticket"} <= set(tpl), str(tpl))
 
         day = await client.read_resource("worklog://date/2026-12-04")
-        check("read worklog://date/{day} (templated)", day["count"] == 1, f"count={day['count']}")
+        check("read worklog://date/{date} (templated)", day["count"] == 1, f"count={day['count']}")
 
         ticket = await client.read_resource("worklog://ticket/PROJ-12")
-        check("read worklog://ticket/{id} (templated)", ticket["count"] == 1, f"count={ticket['count']}")
+        partial = await client.read_resource("worklog://ticket/PROJ-1")
+        check("read worklog://ticket/{ticket_id} (templated, exact)",
+              ticket["count"] == 1 and partial["count"] == 0,
+              f"PROJ-12={ticket['count']}, PROJ-1={partial['count']}")
 
         src = await client.read_resource("worklog://templates/monthly")
         check("read worklog://templates/{name} (templated)", "{{" in src)

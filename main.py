@@ -2,6 +2,7 @@ import asyncio
 import sys
 import os
 import shutil
+from pathlib import Path
 from contextlib import AsyncExitStack
 
 from mcp_client import MCPClient
@@ -17,7 +18,11 @@ CLAUDE_MODEL = ""
 
 
 async def main():
-    server_scripts = sys.argv[1:]
+    # Extra servers, named after their file: mcp_worklog_server.py -> "worklog".
+    extra_servers = {
+        Path(script).stem.removeprefix("mcp_").removesuffix("_server"): script
+        for script in sys.argv[1:]
+    }
     clients = {}
 
     # Use uv when it is installed, otherwise the current Python.
@@ -29,11 +34,8 @@ async def main():
 
     # Claude Code connects to the same MCP server(s) and runs their tools.
     mcp_servers = {"documents": {"command": command, "args": args}}
-    for i, server_script in enumerate(server_scripts):
-        mcp_servers[f"server{i}"] = {
-            "command": "uv",
-            "args": ["run", server_script],
-        }
+    for name, script in extra_servers.items():
+        mcp_servers[name] = {"command": "uv", "args": ["run", script]}
     claude_service = Claude(
         model=CLAUDE_MODEL,
         mcp_servers=mcp_servers,
@@ -46,12 +48,11 @@ async def main():
         )
         clients["doc_client"] = doc_client
 
-        for i, server_script in enumerate(server_scripts):
-            client_id = f"client_{i}_{server_script}"
-            client = await stack.enter_async_context(
-                MCPClient(command="uv", args=["run", server_script])
+        for name, script in extra_servers.items():
+            clients[name] = await stack.enter_async_context(
+                # Pass the full environment, so WORKLOG_DB reaches this copy too.
+                MCPClient(command="uv", args=["run", script], env=dict(os.environ))
             )
-            clients[client_id] = client
 
         chat = CliChat(
             doc_client=doc_client,

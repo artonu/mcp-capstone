@@ -192,6 +192,11 @@ def search_logs(query: str) -> dict:
                  order="date DESC, start_time")
 
 
+def get_ticket(ticket_id: str) -> dict:
+    # Exact ticket id (PROJ-1 does not match PROJ-12); case does not matter.
+    return _list("ticket_id = ? COLLATE NOCASE", (check_text(ticket_id, "ticket_id"),))
+
+
 def totals(start_date: str, end_date: str | None, group_by: str) -> dict:
     """Exact total minutes and entry count per date, ticket or title (in SQL)."""
     start_date, end_date = check_range(start_date, end_date)

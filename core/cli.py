@@ -29,9 +29,9 @@ class CommandAutoSuggest(AutoSuggest):
         if len(parts) == 1:
             cmd = parts[0]
 
-            if cmd in self.prompt_dict:
-                prompt = self.prompt_dict[cmd]
-                return Suggestion(f" {prompt.arguments[0].name}")
+            if cmd in self.prompt_dict and self.prompt_dict[cmd].arguments:
+                names = (arg.name for arg in self.prompt_dict[cmd].arguments)
+                return Suggestion(" " + " ".join(names))
 
         return None
 
@@ -99,13 +99,11 @@ class UnifiedCompleter(Completer):
                 doc_prefix = parts[-1]
 
                 for resource in self.resources:
-                    if "id" in resource and resource["id"].lower().startswith(
-                        doc_prefix.lower()
-                    ):
+                    if resource.lower().startswith(doc_prefix.lower()):
                         yield Completion(
-                            resource["id"],
+                            resource,
                             start_position=-len(doc_prefix),
-                            display=resource["id"],
+                            display=resource,
                         )
                 return
 

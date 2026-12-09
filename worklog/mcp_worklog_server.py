@@ -126,14 +126,14 @@ def templates() -> list[str]:
     return reports.list_templates()
 
 
-@mcp.resource("worklog://date/{day}", mime_type="application/json")
-def logs_for_date(day: str) -> dict:
-    return db.get_logs(day)
+@mcp.resource("worklog://date/{date}", mime_type="application/json")
+def logs_for_date(date: str) -> dict:
+    return db.get_logs(db.check_date(date))
 
 
 @mcp.resource("worklog://ticket/{ticket_id}", mime_type="application/json")
 def logs_for_ticket(ticket_id: str) -> dict:
-    return db.search_logs(ticket_id)
+    return db.get_ticket(ticket_id)
 
 
 @mcp.resource("worklog://templates/{name}", mime_type="text/plain")

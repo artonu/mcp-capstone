@@ -1,9 +1,20 @@
-from typing import List, Tuple
+import json
+from datetime import date
+from typing import List
+from mcp.shared.exceptions import McpError
 from mcp.types import Prompt, PromptMessage
 
 from core.chat import Chat
 from core.claude import Claude
 from mcp_client import MCPClient
+
+# @ mentions for the worklog server (used only when it is connected).
+WORKLOG_MENTIONS = {"today": "worklog://today", "templates": "worklog://templates"}
+WORKLOG_PREFIXES = {
+    "date:": "worklog://date/",
+    "ticket:": "worklog://ticket/",
+    "templates:": "worklog://templates/",
+}
 
 
 class CliChat(Chat):
@@ -16,47 +27,79 @@ class CliChat(Chat):
         super().__init__(clients=clients, claude_service=claude_service)
 
         self.doc_client: MCPClient = doc_client
+        self.worklog_client: MCPClient | None = clients.get("worklog")
+        self.prompt_clients: dict[str, MCPClient] = {}
+        self.prompt_args: dict[str, list[str]] = {}
+
+    async def run(self, query: str) -> str:
+        try:
+            return await super().run(query)
+        except (McpError, ValueError) as e:
+            return f"Error: {e}"
 
     async def list_prompts(self) -> list[Prompt]:
-        return await self.doc_client.list_prompts()
+        # Prompts from every server; remember which server owns each one.
+        prompts = []
+        for client in self.clients.values():
+            for prompt in await client.list_prompts():
+                self.prompt_clients[prompt.name] = client
+                self.prompt_args[prompt.name] = [a.name for a in prompt.arguments or []]
+                prompts.append(prompt)
+        return prompts
 
     async def list_docs_ids(self) -> list[str]:
-        return await self.doc_client.read_resource("docs://documents")
+        # Everything @ can mention: doc ids, plus worklog mentions.
+        ids = await self.doc_client.read_resource("docs://documents")
+        if self.worklog_client:
+            names = await self.worklog_client.read_resource("worklog://templates")
+            ids += [*WORKLOG_MENTIONS, *WORKLOG_PREFIXES]
+            ids += [f"templates:{name}" for name in names]
+        return ids
 
     async def get_doc_content(self, doc_id: str) -> str:
         return await self.doc_client.read_resource(f"docs://documents/{doc_id}")
 
-    async def get_prompt(
-        self, command: str, doc_id: str
-    ) -> list[PromptMessage]:
-        return await self.doc_client.get_prompt(command, {"doc_id": doc_id})
+    def _worklog_uri(self, mention: str) -> str | None:
+        if not self.worklog_client:
+            return None
+        if mention in WORKLOG_MENTIONS:
+            return WORKLOG_MENTIONS[mention]
+        for prefix, base in WORKLOG_PREFIXES.items():
+            if mention.startswith(prefix) and len(mention) > len(prefix):
+                return base + mention[len(prefix):]
+        return None
 
     async def _extract_resources(self, query: str) -> str:
-        mentions = [word[1:] for word in query.split() if word.startswith("@")]
-
-        doc_ids = await self.list_docs_ids()
-        mentioned_docs: list[Tuple[str, str]] = []
-
-        for doc_id in doc_ids:
-            if doc_id in mentions:
-                content = await self.get_doc_content(doc_id)
-                mentioned_docs.append((doc_id, content))
-
-        return "".join(
-            f'\n<document id="{doc_id}">\n{content}\n</document>\n'
-            for doc_id, content in mentioned_docs
+        mentions = dict.fromkeys(
+            w[1:].rstrip("?!,;") for w in query.split() if w.startswith("@")
         )
+        doc_ids = await self.doc_client.read_resource("docs://documents")
+
+        context = ""
+        for mention in mentions:
+            if mention in doc_ids:
+                content = await self.get_doc_content(mention)
+                context += f'\n<document id="{mention}">\n{content}\n</document>\n'
+            elif uri := self._worklog_uri(mention):
+                content = await self.worklog_client.read_resource(uri)
+                if not isinstance(content, str):
+                    content = json.dumps(content, indent=1)
+                context += f'\n<resource uri="{uri}">\n{content}\n</resource>\n'
+        return context
 
     async def _process_command(self, query: str) -> bool:
         if not query.startswith("/"):
             return False
 
         words = query.split()
-        command = words[0].replace("/", "")
+        command = words[0][1:]
+        client = self.prompt_clients.get(command)
+        if client is None:
+            raise ValueError(f"unknown command /{command}")
 
-        messages = await self.doc_client.get_prompt(
-            command, {"doc_id": words[1]}
-        )
+        # Words after the command fill the prompt's arguments in order.
+        args = dict(zip(self.prompt_args[command], words[1:]))
+        messages = await client.get_prompt(command, args)
 
         self.messages += convert_prompt_messages_to_message_params(messages)
         return True
@@ -68,6 +111,8 @@ class CliChat(Chat):
         added_resources = await self._extract_resources(query)
 
         prompt = f"""
+        Today is {date.today().isoformat()}.
+
         The user has a question:
         <query>
         {query}
@@ -78,10 +123,10 @@ class CliChat(Chat):
         {added_resources}
         </context>
 
-        Note the user's query might contain references to documents like "@report.docx". The "@" is only
-        included as a way of mentioning the doc. The actual name of the document would be "report.docx".
-        If the document content is included in this prompt, you don't need to use an additional tool to read the document.
-        Answer the user's question directly and concisely. Start with the exact information they need. 
+        Note the user's query might contain mentions like "@report.docx" or "@today". The "@" is only
+        a way of mentioning a document or worklog data. The actual name of the document would be "report.docx".
+        If the mentioned content is included in this prompt, you don't need to use an additional tool to read it.
+        Answer the user's question directly and concisely. Start with the exact information they need.
         Don't refer to or mention the provided context in any way - just use it to inform your answer.
         """
 
