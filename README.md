@@ -15,11 +15,82 @@ Claude runs through the Claude Code CLI, so **no API key or `.env` file is neede
 | [Claude Code](https://claude.com/claude-code) | Installed and logged in (check with `claude -p "say hi"`) | Claude in the chat app | 2.1.336 |
 | Node.js | Current LTS | MCP Inspector | 24.20.0 |
 
+## Install the requirements
+
+Skip any step whose check command already works.
+
+### 1. uv
+
+| OS | Command |
+|---|---|
+| macOS / Linux | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (or on macOS: `brew install uv`) |
+| Windows (PowerShell) | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+
+Then open a new terminal (on macOS/Linux you can instead run `source $HOME/.local/bin/env`).
+Check: `uv --version`.
+
+### 2. Python 3.10 to 3.13
+
+You do not need to install Python yourself. If your system Python is missing, or newer
+than 3.13, `uv sync` (below) downloads a matching version for this project. To install
+one yourself: `uv python install 3.13`.
+
+### 3. Claude Code CLI (for the chat app only)
+
+The chat app (`main.py`) sends every message to Claude through the `claude` command.
+The scripted tests and the MCP Inspector work without it.
+
+You need a Claude account with Claude Code access: a Claude Pro, Max, Team or
+Enterprise plan, or an Anthropic Console account with API billing.
+
+**a. Install** (pick one):
+
+| OS | Command |
+|---|---|
+| macOS / Linux / WSL | `curl -fsSL https://claude.ai/install.sh \| bash` |
+| macOS (Homebrew) | `brew install --cask claude-code` |
+| Windows (PowerShell) | `irm https://claude.ai/install.ps1 \| iex` |
+| Any OS with Node.js 18+ | `npm install -g @anthropic-ai/claude-code` (do not use `sudo`) |
+
+Then open a new terminal. Check: `claude --version`.
+
+If you get `command not found: claude`, the install folder is not on your `PATH`.
+The installer puts it in `~/.local/bin`; on macOS (zsh) add it with:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+```
+
+On Ubuntu (bash) use `~/.bashrc` instead of `~/.zshrc`.
+
+**b. Log in:** run `claude` once. It opens your browser to sign in; choose your
+Claude account (or the Console account). Then type `/exit` to quit.
+
+**c. Check:** `claude -p "say hi"` prints a short reply. If it does, the chat app can use it.
+
+To update later: `claude update`. Troubleshooting: run `claude doctor`, or see the
+[Claude Code setup docs](https://docs.claude.com/en/docs/claude-code/setup).
+
+### 4. Node.js (for the MCP Inspector only)
+
+Install the LTS version from [nodejs.org](https://nodejs.org), or with `brew install node`
+on macOS, or with [nvm](https://github.com/nvm-sh/nvm) (`nvm install --lts`) on macOS/Linux.
+Check: `node --version`.
+
 ## Setup
 
 ```bash
+git clone <this repository's URL> mcp-capstone   # or download and unzip it
 cd mcp-capstone
 uv sync
+```
+
+`uv sync` creates `.venv/` and installs the packages. Check that everything works
+(no Claude Code needed):
+
+```bash
+uv run mcp_client.py            # ends with "All checks passed"
+uv run worklog/test_client.py   # ends with "All checks passed"
 ```
 
 ## T1: Tools
@@ -190,8 +261,11 @@ logs are in the same `worklog/worklog.db` that the desktop app uses.
 ### Use with the Claude desktop app
 
 1. In the Claude desktop app, open **Settings → Developer → Edit Config**. This opens
-   `claude_desktop_config.json` (on Windows: `%APPDATA%\Claude\claude_desktop_config.json`).
-2. Add the worklog server. Change the path to where you cloned this project:
+   `claude_desktop_config.json` (on Windows: `%APPDATA%\Claude\claude_desktop_config.json`;
+   on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`).
+   There is no Claude desktop app for Linux, so skip this section there.
+2. Add the worklog server. Change the path to where you cloned this project
+   (on macOS, e.g. `"/Users/you/mcp-capstone"`; find it with `pwd` in the project folder):
 
    ```json
    {
